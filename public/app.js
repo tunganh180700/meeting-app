@@ -13,6 +13,11 @@ const state = {
   // Pre-join preferences (set from the preview panel).
   wantMic: true,
   wantCam: false,
+  // Device availability (detected in startPreview).
+  hasMic: false,
+  hasCam: false,
+  // Selected audio output device (empty = system default).
+  outputDeviceId: '',
 };
 
 // Pre-join device check: owns its own stream until join() takes over.
@@ -58,6 +63,8 @@ $('#camBtn').addEventListener('click', toggleCam);
 $('#copyBtn').addEventListener('click', copyLink);
 $('#previewMicBtn').addEventListener('click', () => setPreviewMic(!state.wantMic));
 $('#previewCamBtn').addEventListener('click', () => setPreviewCam(!state.wantCam));
+$('#speakerTestBtn').addEventListener('click', testSpeakers);
+$('#outputSelect').addEventListener('change', (e) => setOutputDevice(e.target.value));
 
 // Inline SVG icons. Each key has an "on" (enabled) and "off" (disabled) variant.
 const ICONS = {
@@ -105,16 +112,8 @@ async function join() {
   }
   state.room = room;
 
-  try {
-    state.localStream = preview.stream
-      || await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
-  } catch (err) {
-    return alert('Could not access camera/microphone: ' + err.message);
-  }
-  // The preview panel now hands its stream off to the call.
+  // Users without mic/camera can still join as a listener/viewer.
+  state.localStream = preview.stream || new MediaStream();
   preview.stream = null;
   stopPreviewMeter();
 
@@ -125,16 +124,30 @@ async function join() {
   for (const t of state.localStream.getVideoTracks()) t.enabled = state.wantCam;
 
   const micBtn = $('#muteBtn');
-  micBtn.querySelector('.label').textContent = state.muted ? 'Unmute' : 'Mute';
-  micBtn.setAttribute('aria-pressed', String(state.muted));
-  micBtn.title = state.muted ? 'Microphone is muted' : 'Mute microphone';
-  setButtonIcon(micBtn, 'mic', !state.muted);
+  if (!state.hasMic) {
+    micBtn.disabled = true;
+    micBtn.querySelector('.label').textContent = 'No mic';
+    micBtn.title = 'No microphone detected';
+    setButtonIcon(micBtn, 'mic', false);
+  } else {
+    micBtn.querySelector('.label').textContent = state.muted ? 'Unmute' : 'Mute';
+    micBtn.setAttribute('aria-pressed', String(state.muted));
+    micBtn.title = state.muted ? 'Microphone is muted' : 'Mute microphone';
+    setButtonIcon(micBtn, 'mic', !state.muted);
+  }
 
   const camBtn = $('#camBtn');
-  camBtn.querySelector('.label').textContent = state.camOff ? 'Camera on' : 'Camera off';
-  camBtn.setAttribute('aria-pressed', String(state.camOff));
-  camBtn.title = state.camOff ? 'Camera is off' : 'Turn camera off';
-  setButtonIcon(camBtn, 'cam', !state.camOff);
+  if (!state.hasCam) {
+    camBtn.disabled = true;
+    camBtn.querySelector('.label').textContent = 'No camera';
+    camBtn.title = 'No camera detected';
+    setButtonIcon(camBtn, 'cam', false);
+  } else {
+    camBtn.querySelector('.label').textContent = state.camOff ? 'Camera on' : 'Camera off';
+    camBtn.setAttribute('aria-pressed', String(state.camOff));
+    camBtn.title = state.camOff ? 'Camera is off' : 'Turn camera off';
+    setButtonIcon(camBtn, 'cam', !state.camOff);
+  }
 
   lobby.classList.add('hidden');
   call.classList.remove('hidden');
@@ -302,6 +315,9 @@ function addTile(id, label, stream, muted) {
   }
   const video = tile.querySelector('video');
   video.srcObject = stream;
+  if (state.outputDeviceId && typeof video.setSinkId === 'function') {
+    video.setSinkId(state.outputDeviceId).catch((err) => console.warn('setSinkId failed', err));
+  }
   const hasVideo = stream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live');
   tile.classList.toggle('has-video', hasVideo);
   tile.classList.toggle('no-video', !hasVideo);
@@ -343,28 +359,118 @@ async function startPreview() {
   const status = $('#previewStatus');
   const video = $('#previewVideo');
   const tile = $('#previewTile');
+
+  // Users with no mic/camera can still join (e.g. view-only). Probe each
+  // device independently so one missing device doesn't block the other.
+  let audioStream = null;
+  let videoStream = null;
+  let audioErr = null;
+  let videoErr = null;
+
   try {
-    preview.stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
+    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) { audioErr = err; }
+
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 } },
     });
-  } catch (err) {
-    status.textContent = 'Could not access camera/microphone: ' + err.message;
-    joinBtn.disabled = false;
+  } catch (err) { videoErr = err; }
+
+  state.hasMic = !!audioStream;
+  state.hasCam = !!videoStream;
+
+  // Merge whatever tracks we got into a single preview stream.
+  const tracks = [];
+  if (audioStream) tracks.push(...audioStream.getAudioTracks());
+  if (videoStream) tracks.push(...videoStream.getVideoTracks());
+  preview.stream = tracks.length ? new MediaStream(tracks) : null;
+
+  // No camera -> force wantCam false and disable the button.
+  if (!state.hasCam) {
+    state.wantCam = false;
+    const camBtn = $('#previewCamBtn');
+    camBtn.disabled = true;
+    camBtn.title = 'No camera detected';
+    camBtn.querySelector('.label').textContent = 'No camera';
+  }
+  // No mic -> force wantMic false, disable the button, blank the meter.
+  if (!state.hasMic) {
+    state.wantMic = false;
+    const micBtn = $('#previewMicBtn');
+    micBtn.disabled = true;
+    micBtn.title = 'No microphone detected';
+    micBtn.querySelector('.label').textContent = 'No mic';
+    setButtonIcon(micBtn, 'mic', false);
+  }
+
+  if (preview.stream) video.srcObject = preview.stream;
+  if (preview.stream) {
+    for (const t of preview.stream.getAudioTracks()) t.enabled = state.wantMic;
+    for (const t of preview.stream.getVideoTracks()) t.enabled = state.wantCam;
+  }
+  tile.classList.toggle('has-video', state.wantCam && state.hasCam);
+  tile.classList.toggle('no-video', !(state.wantCam && state.hasCam));
+
+  // Compose a status line that tells the user what's available and what isn't.
+  const parts = [];
+  if (state.hasCam) parts.push('camera ready');
+  else parts.push(videoErr?.name === 'NotAllowedError' ? 'camera blocked' : 'no camera');
+  if (state.hasMic) parts.push('microphone ready — speak to test');
+  else parts.push(audioErr?.name === 'NotAllowedError' ? 'microphone blocked' : 'no microphone');
+  status.textContent = 'Devices: ' + parts.join(', ') + '.';
+
+  joinBtn.disabled = false;
+  if (state.hasMic) startPreviewMeter();
+
+  await populateOutputDevices();
+}
+
+async function populateOutputDevices() {
+  const select = $('#outputSelect');
+  // Not all browsers expose output enumeration or setSinkId (e.g. Firefox, iOS).
+  const supported = typeof HTMLMediaElement !== 'undefined'
+    && 'setSinkId' in HTMLMediaElement.prototype
+    && navigator.mediaDevices?.enumerateDevices;
+  if (!supported) {
+    select.innerHTML = '<option value="">System default (output selection not supported)</option>';
+    select.disabled = true;
     return;
   }
-  video.srcObject = preview.stream;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((d) => d.kind === 'audiooutput');
+    if (outputs.length === 0) {
+      select.innerHTML = '<option value="">System default</option>';
+      return;
+    }
+    select.innerHTML = '';
+    for (const d of outputs) {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Output ${select.length + 1}`;
+      select.appendChild(opt);
+    }
+    // Restore previous selection if still available.
+    if (state.outputDeviceId && outputs.some((d) => d.deviceId === state.outputDeviceId)) {
+      select.value = state.outputDeviceId;
+    } else {
+      state.outputDeviceId = select.value;
+    }
+  } catch {
+    select.innerHTML = '<option value="">System default</option>';
+    select.disabled = true;
+  }
+}
 
-  // Apply the current preferences (mic on, cam off by default).
-  for (const t of preview.stream.getAudioTracks()) t.enabled = state.wantMic;
-  for (const t of preview.stream.getVideoTracks()) t.enabled = state.wantCam;
-  tile.classList.toggle('has-video', state.wantCam);
-  tile.classList.toggle('no-video', !state.wantCam);
-
-  status.textContent = 'Camera and microphone are ready. Speak to test your mic.';
-  joinBtn.disabled = false;
-
-  startPreviewMeter();
+async function setOutputDevice(deviceId) {
+  state.outputDeviceId = deviceId || '';
+  // Apply to every <video> already in the DOM (self tile + remote tiles).
+  for (const v of document.querySelectorAll('video')) {
+    if (typeof v.setSinkId === 'function') {
+      try { await v.setSinkId(state.outputDeviceId); } catch (err) { console.warn('setSinkId failed', err); }
+    }
+  }
 }
 
 function setPreviewMic(on) {
@@ -418,6 +524,41 @@ function startPreviewMeter() {
     preview.rafId = requestAnimationFrame(tick);
   };
   tick();
+}
+
+async function testSpeakers() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const ctx = new AC();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.value = 440;
+  osc.type = 'sine';
+  const now = ctx.currentTime;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.2, now + 0.05);
+  gain.gain.setValueAtTime(0.2, now + 0.55);
+  gain.gain.linearRampToValueAtTime(0, now + 0.6);
+
+  // Route through an <audio> element so setSinkId can target the chosen output.
+  const dest = ctx.createMediaStreamDestination();
+  osc.connect(gain).connect(dest);
+  const audio = new Audio();
+  audio.srcObject = dest.stream;
+  if (state.outputDeviceId && typeof audio.setSinkId === 'function') {
+    try { await audio.setSinkId(state.outputDeviceId); } catch (err) { console.warn('setSinkId failed', err); }
+  }
+  await audio.play().catch(() => {});
+
+  osc.start(now);
+  osc.stop(now + 0.65);
+  osc.onended = () => { audio.pause(); ctx.close().catch(() => {}); };
+
+  const btn = $('#speakerTestBtn');
+  const prev = btn.textContent;
+  btn.textContent = 'Playing…';
+  btn.disabled = true;
+  setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 700);
 }
 
 function stopPreviewMeter() {
