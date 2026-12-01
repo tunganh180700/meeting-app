@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "description": "Minimal Google Meet-style audio conferencing (WebRTC mesh + Socket.IO signaling).",
-  "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"
