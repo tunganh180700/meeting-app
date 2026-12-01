@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meeting</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="lobby" class="panel">
+      <h1 id="lobbyTitle">Start a meeting</h1>
+      <p id="lobbySubtitle" class="hint"></p>
+
+      <div id="preview" class="preview">
+        <div class="preview-video tile no-video" id="previewTile">
+          <div class="placeholder">?</div>
+          <video id="previewVideo" autoplay playsinline muted></video>
+        </div>
+        <div class="preview-controls">
+          <button id="previewMicBtn" class="icon-btn" aria-pressed="false" title="Mute microphone">
+            <span class="icon" data-icon="mic"></span>
+            <span class="label">Mic on</span>
+          </button>
+          <button id="previewCamBtn" class="icon-btn" aria-pressed="true" title="Turn camera on">
+            <span class="icon" data-icon="cam"></span>
+            <span class="label">Camera off</span>
+          </button>
+          <div class="mic-meter" title="Microphone level">
+            <div id="micLevel" class="mic-level"></div>
+          </div>
+        </div>
+        <p id="previewStatus" class="hint preview-status">Checking devices…</p>
+      </div>
+
+      <label>Your name <input id="name" type="text" placeholder="Alex" autocomplete="name" /></label>
+      <button id="joinBtn" disabled>Create & join</button>
+    </div>
+
+    <div id="call" class="panel call hidden">
+      <header>
+        <div class="share">
+          <span class="tag">Share this link:</span>
+          <input id="shareLink" type="text" readonly />
+          <button id="copyBtn" class="secondary">Copy</button>
+        </div>
+        <div class="controls">
+          <button id="muteBtn" class="icon-btn" aria-pressed="false" title="Mute microphone">
+            <span class="icon" data-icon="mic"></span>
+            <span class="label">Mute</span>
+          </button>
+          <button id="camBtn" class="icon-btn" aria-pressed="false" title="Turn camera off">
+            <span class="icon" data-icon="cam"></span>
+            <span class="label">Camera off</span>
+          </button>
+          <button id="leaveBtn" class="danger icon-btn" title="Leave the meeting">
+            <span class="icon" data-icon="leave"></span>
+            <span class="label">Leave</span>
+          </button>
+        </div>
+      </header>
+      <div id="grid" class="grid"></div>
+    </div>
+
+    <output id="toast" class="toast hidden" aria-live="polite"></output>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
