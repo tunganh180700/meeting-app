@@ -5,7 +5,7 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "functions": {
-    "api/socket.js": { "memory": 256, "maxDuration": 60 }
+    "api/socket.js": { "memory": 256, "maxDuration": 300 }
   },
   "rewrites": [
     { "source": "/api/socket", "destination": "/api/socket.js" },

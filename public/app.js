@@ -213,19 +213,27 @@ socket.on('room-closed', () => {
   setTimeout(leave, 2000);
 });
 
-function showToast(message) {
+let toastHideTimer = null;
+function showToast(message, duration = 0) {
   const toast = $('#toast');
   if (!toast) return;
   toast.textContent = message;
   toast.classList.remove('hidden');
-  // Force reflow so the transition runs after display changes.
   void toast.offsetWidth;
   toast.classList.add('show');
+  clearTimeout(toastHideTimer);
+  if (duration > 0) {
+    toastHideTimer = setTimeout(() => {
+      toast.classList.remove('show');
+      setTimeout(() => toast.classList.add('hidden'), 220);
+    }, duration);
+  }
 }
 
 socket.on('peer-joined', ({ id, name }) => {
   // The newcomer will initiate to us; we are polite.
   createPeer(id, name, true);
+  showToast(`${name || 'Someone'} joined the meeting.`, 2500);
 });
 
 socket.on('peer-left', ({ id }) => {
@@ -274,6 +282,35 @@ function createPeer(id, name, polite) {
   pc.onicecandidate = (e) => {
     if (e.candidate) socket.emit('signal', { to: id, data: { candidate: e.candidate } });
   };
+
+  // Clean up the tile when the peer connection actually drops — Vercel may
+  // terminate the signaling socket long before the peer leaves, so we can't
+  // rely only on the server's "peer-left" event.
+  // Track how long we've been in a transient "disconnected" state; drop the
+  // peer only if it doesn't recover within ~6 s, or immediately on failed/closed.
+  let disconnectTimer = null;
+  const dropPeer = () => {
+    if (state.peers.get(id) !== peer) return;
+    try { pc.close(); } catch {}
+    state.peers.delete(id);
+    removeTile(id);
+    showToast(`${name || 'A participant'} disconnected.`, 2500);
+  };
+  const handleStateChange = () => {
+    const s = pc.connectionState;
+    const ice = pc.iceConnectionState;
+    if (s === 'failed' || s === 'closed' || ice === 'failed' || ice === 'closed') {
+      clearTimeout(disconnectTimer);
+      dropPeer();
+    } else if (s === 'disconnected' || ice === 'disconnected') {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = setTimeout(dropPeer, 6000);
+    } else if (s === 'connected' || ice === 'connected' || ice === 'completed') {
+      clearTimeout(disconnectTimer);
+    }
+  };
+  pc.onconnectionstatechange = handleStateChange;
+  pc.oniceconnectionstatechange = handleStateChange;
 
   pc.onnegotiationneeded = async () => {
     try {
