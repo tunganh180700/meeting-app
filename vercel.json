@@ -1,0 +1,8 @@
+{
+  "buildCommand": null,
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/socket", "destination": "/api/socket.js" }
+  ]
+}

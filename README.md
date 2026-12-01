@@ -40,3 +40,13 @@ npm install
 npm start
 ```
 Mở trình duyệt tại `http://localhost:3000`.
+
+## Deploy lên Vercel
+Dự án đã có sẵn cấu hình Vercel:
+- `public/` được phục vụ làm static site.
+- `api/socket.js` là serverless function chạy Socket.IO (chỉ dùng transport **websocket**; polling không hoạt động vì Vercel không có sticky session).
+- `vercel.json` rewrite `/api/socket` tới function trên.
+
+Chỉ cần `git push` lên repo đã kết nối với Vercel, hoặc chạy `vercel --prod`.
+
+**Lưu ý quan trọng:** Vercel dùng serverless nên mỗi instance giữ `rooms` riêng trong bộ nhớ. Nếu lưu lượng tăng và Vercel chạy nhiều instance song song, hai người dùng cùng phòng có thể rơi vào instance khác nhau và không thấy nhau. Với ứng dụng production thực sự, nên deploy `server.js` lên nền tảng có Node persistent (Render, Railway, Fly.io...) thay vì Vercel.

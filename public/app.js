@@ -2,7 +2,14 @@
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-const socket = io();
+// On Vercel, Socket.IO must be served from a serverless function path and
+// can only use the websocket transport (polling needs sticky sessions).
+// Locally (server.js) the defaults still work.
+const socket = io({
+  path: '/api/socket',
+  transports: ['websocket'],
+  upgrade: false,
+});
 const state = {
   localStream: null,
   muted: false,
