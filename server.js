@@ -5,7 +5,11 @@ const { Server } = require('socket.io');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { path: '/api/socket' });
+const io = new Server(server, {
+  path: '/api/socket',
+  // Allow the Vercel-hosted frontend to connect to this server.
+  cors: { origin: process.env.CORS_ORIGIN || '*' },
+});
 
 app.use(express.static(path.join(__dirname, 'public')));
 

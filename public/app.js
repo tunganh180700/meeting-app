@@ -2,13 +2,18 @@
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-// On Vercel, Socket.IO must be served from a serverless function path and
-// can only use the websocket transport (polling needs sticky sessions).
-// Locally (server.js) the defaults still work.
-const socket = io({
+// Vercel can't hold WebSocket connections, so when the frontend is hosted there
+// the signaling server (server.js) must run elsewhere (Render/Railway/Fly...).
+// Set it with ?signal=https://your-server.example.com once (saved in
+// localStorage), or edit SIGNAL_URL below. Empty = same origin (local dev).
+const SIGNAL_URL = (() => {
+  const q = new URLSearchParams(location.search).get('signal');
+  if (q !== null) localStorage.setItem('signalUrl', q);
+  return (localStorage.getItem('signalUrl') || '').replace(/\/$/, '');
+})();
+const socket = io(SIGNAL_URL || undefined, {
   path: '/api/socket',
-  transports: ['websocket'],
-  upgrade: false,
+  transports: ['websocket', 'polling'],
 });
 const state = {
   localStream: null,
