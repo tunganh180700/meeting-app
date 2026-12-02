@@ -16,10 +16,11 @@ body {
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
 }
 
 .panel {
@@ -100,7 +101,7 @@ header {
   gap: 16px;
   flex-wrap: wrap;
 }
-.share { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 260px; }
+.share { display: flex; align-items: center; gap: 8px; flex: 1; min-width: min(100%, 260px); }
 .share input { margin: 0; }
 .controls { display: flex; gap: 8px; }
 .tag { color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -108,7 +109,7 @@ header {
 .grid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 .tile {
   position: relative;
@@ -223,4 +224,47 @@ header {
 .toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+  body { padding: 16px; }
+  .panel { padding: 20px; }
+  .controls { flex: 1; justify-content: center; }
+  .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+}
+
+@media (max-width: 600px) {
+  body { align-items: flex-start; padding: 12px; }
+  .panel { padding: 16px; border-radius: 10px; }
+  .panel.call { min-height: calc(100dvh - 24px); }
+
+  /* 16px inputs stop iOS Safari zooming on focus */
+  input[type="text"], .output-select select { font-size: 16px; }
+  button { min-height: 44px; }
+
+  header { flex-direction: column; align-items: stretch; }
+  .share { flex-wrap: wrap; }
+  .share .tag { flex-basis: 100%; }
+  .share input { flex: 1; min-width: 0; }
+
+  .controls { width: 100%; }
+  .controls button { flex: 1; justify-content: center; }
+  /* icon-only call controls on phones */
+  .controls .icon-btn .label { display: none; }
+
+  .preview-controls > button { flex: 1 1 auto; justify-content: center; }
+  .mic-meter { order: 3; flex-basis: 100%; }
+
+  .grid { grid-template-columns: 1fr; }
+  .tile .placeholder { font-size: 36px; }
+  #joinBtn { width: 100%; }
+  .toast { top: 12px; }
+}
+
+/* Phones in landscape: keep the video usable */
+@media (max-height: 500px) and (orientation: landscape) {
+  body { align-items: flex-start; }
+  .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+  .preview-video { max-height: 45vh; width: auto; margin: 0 auto; }
 }
