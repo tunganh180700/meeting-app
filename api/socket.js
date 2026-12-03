@@ -1,7 +1,8 @@
-// Vercel serverless entrypoint that attaches Socket.IO to the underlying
-// Node server on first invocation. Signaling state lives in module scope,
-// which Vercel keeps warm per instance — see README "Vercel caveats".
+// Vercel Function that exports an HTTP server with Socket.IO attached
+// (requires Fluid compute). Signaling state lives in module scope, so it is
+// per instance — see the Vercel notes in README.
 
+const http = require('http');
 const { Server } = require('socket.io');
 
 // room -> { host: socketId, peers: Map<socketId, { name }> }
@@ -57,20 +58,22 @@ function attach(io) {
   });
 }
 
-module.exports = (req, res) => {
-  if (res.socket.server.io) {
-    res.end();
-    return;
-  }
-  const io = new Server(res.socket.server, {
-    path: '/api/socket',
-    addTrailingSlash: false,
-    cors: { origin: '*' },
-    transports: ['websocket'],
-  });
-  res.socket.server.io = io;
-  attach(io);
-  res.end();
-};
+const server = http.createServer();
 
-module.exports.config = { api: { bodyParser: false } };
+// The client connects to /api/socket/socket.io. Drop the function prefix (if
+// Vercel passes it through) so Socket.IO sees its default /socket.io path.
+// Must be registered before Socket.IO attaches its own listeners.
+function stripPrefix(req) {
+  req.url = req.url.replace(/^\/api\/socket(?=\/socket\.io)/, '');
+}
+server.on('request', stripPrefix);
+server.on('upgrade', stripPrefix);
+
+const io = new Server(server, {
+  cors: { origin: '*' },
+  transports: ['websocket'],
+});
+attach(io);
+
+// Vercel runs the exported server itself, so there is no listen() call.
+module.exports = server;

@@ -2,9 +2,8 @@
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-// Vercel can't hold WebSocket connections, so when the frontend is hosted there
-// the signaling server (server.js) must run elsewhere (Render/Railway/Fly...).
-// Set it with ?signal=https://your-server.example.com once (saved in
+// By default signaling uses the same origin. To use a signaling server
+// (server.js) hosted elsewhere (Render/Railway/Fly...), set it with ?signal=https://your-server.example.com once (saved in
 // localStorage), or edit SIGNAL_URL below. Empty = same origin (local dev).
 const SIGNAL_URL = (() => {
   const q = new URLSearchParams(location.search).get('signal');
@@ -12,8 +11,8 @@ const SIGNAL_URL = (() => {
   return (localStorage.getItem('signalUrl') || '').replace(/\/$/, '');
 })();
 const socket = io(SIGNAL_URL || undefined, {
-  path: '/api/socket',
-  transports: ['websocket', 'polling'],
+  path: '/api/socket/socket.io',
+  transports: ['websocket'], // long-polling doesn't work on Vercel
 });
 const state = {
   localStream: null,

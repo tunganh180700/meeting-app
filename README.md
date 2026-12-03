@@ -44,8 +44,9 @@ Mở trình duyệt tại `http://localhost:3000`.
 ## Deploy lên Vercel
 Dự án đã có sẵn cấu hình Vercel:
 - `public/` được phục vụ làm static site.
-- `api/socket.js` là serverless function chạy Socket.IO (chỉ dùng transport **websocket**; polling không hoạt động vì Vercel không có sticky session).
-- `vercel.json` rewrite `/api/socket` tới function trên.
+- `api/socket.js` là Vercel Function export một HTTP server chạy Socket.IO (cần bật **Fluid compute**; chỉ dùng transport **websocket**).
+- `vercel.json` rewrite `/api/socket/*` tới function trên.
+- Kết nối WebSocket bị ngắt khi function đạt `maxDuration` (300 giây).
 
 Chỉ cần `git push` lên repo đã kết nối với Vercel, hoặc chạy `vercel --prod`.
 
