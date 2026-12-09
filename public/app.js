@@ -285,6 +285,9 @@ function createPeer(id, name, polite) {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   const peer = { pc, name, polite, makingOffer: false, ignoreOffer: false };
   state.peers.set(id, peer);
+  // Show a tile right away: peers without mic/camera send no tracks, so
+  // ontrack would never fire and they'd be invisible.
+  addTile(id, name, new MediaStream(), false);
 
   for (const track of state.localStream.getTracks()) {
     pc.addTrack(track, state.localStream);
