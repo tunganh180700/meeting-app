@@ -72,6 +72,7 @@ $('#leaveBtn').addEventListener('click', leave);
 $('#muteBtn').addEventListener('click', toggleMute);
 $('#camBtn').addEventListener('click', toggleCam);
 $('#copyBtn').addEventListener('click', copyLink);
+$('#recBtn').addEventListener('click', toggleRecord);
 $('#previewMicBtn').addEventListener('click', () => setPreviewMic(!state.wantMic));
 $('#previewCamBtn').addEventListener('click', () => setPreviewCam(!state.wantCam));
 $('#speakerTestBtn').addEventListener('click', testSpeakers);
@@ -86,6 +87,10 @@ const ICONS = {
   cam: {
     on:  '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
     off: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M16 10l5-3v10l-5-3"/><path d="M16 16V8a2 2 0 0 0-2-2H8"/><path d="M3 8v10a2 2 0 0 0 2 2h9"/></svg>',
+  },
+  rec: {
+    on:  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>',
+    off: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>',
   },
   leave: {
     on: '<svg viewBox="0 0 24 24"><path d="M2 12c3-4 7-6 10-6s7 2 10 6c-1 2-3 4-5 5l-2-3c1-1 2-2 2-3-2-1-4-1-5-1s-3 0-5 1c0 1 1 2 2 3l-2 3c-2-1-4-3-5-5z"/></svg>',
@@ -102,6 +107,7 @@ function setButtonIcon(btn, key, on) {
 setButtonIcon($('#muteBtn'), 'mic', true);
 setButtonIcon($('#camBtn'), 'cam', true);
 setButtonIcon($('#leaveBtn'), 'leave', true);
+setButtonIcon($('#recBtn'), 'rec', true);
 setButtonIcon($('#previewMicBtn'), 'mic', true);
 setButtonIcon($('#previewCamBtn'), 'cam', false);
 
@@ -177,6 +183,7 @@ async function join() {
 }
 
 function leave() {
+  recorder.stop();
   try { socket.disconnect(); } catch {}
   for (const [, peer] of state.peers) {
     try { peer.pc.close(); } catch {}
@@ -331,6 +338,7 @@ function createPeer(id, name, polite) {
   pc.ontrack = (e) => {
     const [stream] = e.streams;
     addTile(id, name, stream, false);
+    if (e.track.kind === 'audio') recorder.addTrack(e.track);
     // Toggle no-video class based on whether video tracks are live.
     const tile = document.getElementById(`t-${id}`);
     const update = () => {
@@ -624,4 +632,171 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
+}
+
+// ---- Recording -------------------------------------------------------------
+// Records a mix of everyone's audio (you + remote peers) in the browser and
+// downloads it when stopped. Nothing is uploaded to the server.
+const recorder = {
+  ctx: null,
+  dest: null,
+  mr: null,
+  chunks: [],
+  sources: new Map(), // track.id -> MediaStreamAudioSourceNode
+  startedAt: 0,
+  timer: null,
+
+  get active() { return !!this.mr && this.mr.state !== 'inactive'; },
+
+  addTrack(track) {
+    if (!this.ctx || this.sources.has(track.id)) return;
+    try {
+      const src = this.ctx.createMediaStreamSource(new MediaStream([track]));
+      src.connect(this.dest);
+      this.sources.set(track.id, src);
+      track.addEventListener('ended', () => {
+        try { src.disconnect(); } catch {}
+        this.sources.delete(track.id);
+      });
+    } catch (err) { console.warn('record addTrack failed', err); }
+  },
+
+  start() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || typeof MediaRecorder === 'undefined') {
+      showToast('Recording is not supported in this browser.', 3000);
+      return false;
+    }
+    this.ctx = new AC();
+    this.dest = this.ctx.createMediaStreamDestination();
+
+    for (const t of state.localStream?.getAudioTracks() || []) this.addTrack(t);
+    for (const video of document.querySelectorAll('#grid .tile:not(#t-me) video')) {
+      for (const t of video.srcObject?.getAudioTracks() || []) this.addTrack(t);
+    }
+
+    // Video: composite every tile in the grid onto a canvas and record that.
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 1280;
+    this.canvas.height = 720;
+    this.g = this.canvas.getContext('2d');
+    this.draw();
+    // setInterval (not rAF) so drawing continues when the tab is in the background.
+    this.drawTimer = setInterval(() => this.draw(), 1000 / 25);
+    const out = new MediaStream([
+      ...this.canvas.captureStream(25).getVideoTracks(),
+      ...this.dest.stream.getAudioTracks(),
+    ]);
+
+    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+      .find((m) => MediaRecorder.isTypeSupported(m));
+    this.chunks = [];
+    this.mr = new MediaRecorder(out, mime ? { mimeType: mime, videoBitsPerSecond: 2_500_000 } : undefined);
+    this.mr.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
+    this.mr.onstop = () => this.save();
+    this.mr.start(1000);
+    this.startedAt = Date.now();
+    return true;
+  },
+
+  stop() {
+    if (this.active) this.mr.stop(); // onstop -> save()
+  },
+
+  draw() {
+    const { g, canvas } = this;
+    const W = canvas.width, H = canvas.height;
+    g.fillStyle = '#0f1115';
+    g.fillRect(0, 0, W, H);
+    const tiles = [...document.querySelectorAll('#grid .tile')];
+    const n = tiles.length;
+    if (!n) return;
+    const cols = Math.ceil(Math.sqrt(n * (W / H)));
+    const rows = Math.ceil(n / cols);
+    const gap = 8;
+    const cw = (W - gap * (cols + 1)) / cols;
+    const ch = (H - gap * (rows + 1)) / rows;
+    tiles.forEach((tile, i) => {
+      const r = Math.floor(i / cols), c = i % cols;
+      // Center a possibly short last row.
+      const inRow = r === rows - 1 ? n - r * cols : cols;
+      const x0 = gap + (cols - inRow) * (cw + gap) / 2 + c * (cw + gap);
+      const y0 = gap + r * (ch + gap);
+      g.fillStyle = '#1b1f27';
+      g.fillRect(x0, y0, cw, ch);
+      const video = tile.querySelector('video');
+      const name = tile.querySelector('.name')?.textContent || '';
+      if (tile.classList.contains('has-video') && video && video.videoWidth) {
+        // Letterbox: fit video inside the cell.
+        const s = Math.min(cw / video.videoWidth, ch / video.videoHeight);
+        const w = video.videoWidth * s, h = video.videoHeight * s;
+        g.drawImage(video, x0 + (cw - w) / 2, y0 + (ch - h) / 2, w, h);
+      } else {
+        g.fillStyle = '#3a4150';
+        g.beginPath();
+        g.arc(x0 + cw / 2, y0 + ch / 2, Math.min(cw, ch) / 5, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#fff';
+        g.font = `600 ${Math.min(cw, ch) / 5}px sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText((name.trim()[0] || '?').toUpperCase(), x0 + cw / 2, y0 + ch / 2);
+      }
+      g.font = '16px sans-serif';
+      g.textAlign = 'left';
+      g.textBaseline = 'alphabetic';
+      const tw = g.measureText(name).width + 16;
+      g.fillStyle = 'rgba(0,0,0,.55)';
+      g.fillRect(x0 + 8, y0 + ch - 32, tw, 24);
+      g.fillStyle = '#fff';
+      g.fillText(name, x0 + 16, y0 + ch - 14);
+    });
+  },
+
+  save() {
+    clearInterval(this.timer);
+    clearInterval(this.drawTimer);
+    const type = this.mr.mimeType || 'video/webm';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(this.chunks, { type });
+    this.chunks = [];
+    this.sources.clear();
+    this.ctx?.close().catch(() => {});
+    this.ctx = this.dest = this.mr = this.canvas = this.g = null;
+
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `meeting-${state.room || 'recording'}-${stamp}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+};
+
+function toggleRecord() {
+  const btn = $('#recBtn');
+  const label = btn.querySelector('.label');
+  if (recorder.active) {
+    recorder.stop();
+    clearInterval(recorder.timer);
+    label.textContent = 'Record';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = 'Record the meeting (video + audio)';
+    setButtonIcon(btn, 'rec', true);
+    showToast('Recording saved.', 2500);
+    return;
+  }
+  if (!recorder.start()) return;
+  btn.setAttribute('aria-pressed', 'true');
+  btn.title = 'Stop recording';
+  setButtonIcon(btn, 'rec', false);
+  const tick = () => {
+    const s = Math.floor((Date.now() - recorder.startedAt) / 1000);
+    label.textContent = `Stop ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+  tick();
+  recorder.timer = setInterval(tick, 1000);
+  showToast('Recording started (video + audio of everyone in the call).', 2500);
 }
