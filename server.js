@@ -1,4 +1,6 @@
+const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -12,6 +14,28 @@ const io = new Server(server, {
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
+
+// TURN relay settings, written by setup-turn.sh. Without it only STUN is used.
+let turn = null;
+try {
+  turn = JSON.parse(fs.readFileSync(path.join(__dirname, 'turn.json'), 'utf8'));
+} catch (err) {
+  if (err.code !== 'ENOENT') console.error('Invalid turn.json:', err.message);
+}
+
+app.get('/api/ice', (req, res) => {
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+  if (turn) {
+    // Temporary credentials (coturn use-auth-secret), valid for 12 hours.
+    const username = String(Math.floor(Date.now() / 1000) + 12 * 3600);
+    const credential = crypto.createHmac('sha1', turn.secret).update(username).digest('base64');
+    const urls = [`turn:${turn.host}?transport=udp`, `turn:${turn.host}?transport=tcp`];
+    iceServers.push({ urls, username, credential });
+  }
+  res.set('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
+  res.set('Cache-Control', 'no-store');
+  res.json({ iceServers });
+});
 
 // room -> { host: clientId, peers: Map<socketId, { name, clientId }> }
 const HOST_GRACE_MS = 30_000;

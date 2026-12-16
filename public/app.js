@@ -1,6 +1,7 @@
 // WebRTC mesh audio+video client using the "perfect negotiation" pattern.
 
-const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+// Fallback; join() replaces this with the server's list (which may include TURN).
+let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 // By default signaling uses the same origin. To use a signaling server
 // (server.js) hosted elsewhere (Render/Railway/Fly...), set it with ?signal=https://your-server.example.com once (saved in
@@ -125,7 +126,16 @@ function newRoomId() {
   return Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
 }
 
+async function loadIceServers() {
+  try {
+    const res = await fetch(`${SIGNAL_URL}/api/ice`, { signal: AbortSignal.timeout(5000) });
+    if (res.ok) iceServers = (await res.json()).iceServers;
+  } catch (err) { console.warn('using default ICE servers', err); }
+}
+
 async function join() {
+  joinBtn.disabled = true;
+  await loadIceServers();
   const name = $('#name').value.trim() || 'Guest';
   let room = currentRoomFromHash();
   if (!room) {
@@ -303,7 +313,7 @@ socket.on('signal', async ({ from, data }) => {
 });
 
 function createPeer(id, name, polite) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const pc = new RTCPeerConnection({ iceServers });
   const peer = { pc, name, polite, makingOffer: false, ignoreOffer: false };
   state.peers.set(id, peer);
   // Show a tile right away: peers without mic/camera send no tracks, so
@@ -379,7 +389,7 @@ function addTile(id, label, stream, muted) {
   }
   const video = tile.querySelector('video');
   video.srcObject = stream;
-  if (state.outputDeviceId && typeof video.setSinkId === 'function') {
+  if (!muted && state.outputDeviceId && state.outputDeviceId !== 'default' && typeof video.setSinkId === 'function') {
     video.setSinkId(state.outputDeviceId).catch((err) => console.warn('setSinkId failed', err));
   }
   // Some phone browsers block autoplay; see the pointerup handler below.
