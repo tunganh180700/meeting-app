@@ -5,7 +5,8 @@
 const http = require('http');
 const { Server } = require('socket.io');
 
-// room -> { host: socketId, peers: Map<socketId, { name }> }
+// room -> { host: clientId, peers: Map<socketId, { name, clientId }> }
+const HOST_GRACE_MS = 30_000;
 const rooms = new Map();
 
 function attach(io) {
@@ -13,22 +14,37 @@ function attach(io) {
     let joinedRoom = null;
     let displayName = 'Guest';
 
-    socket.on('join', ({ room, name }) => {
+    socket.on('join', ({ room, name, clientId }) => {
       if (!room) return;
       joinedRoom = String(room).trim();
       displayName = (name && String(name).trim()) || 'Guest';
 
+      const who = clientId || socket.id;
+
       socket.join(joinedRoom);
       if (!rooms.has(joinedRoom)) {
-        rooms.set(joinedRoom, { host: socket.id, peers: new Map() });
+        rooms.set(joinedRoom, { host: who, peers: new Map() });
       }
       const roomInfo = rooms.get(joinedRoom);
       const peers = roomInfo.peers;
 
-      const existing = [...peers.entries()].map(([id, info]) => ({ id, name: info.name }));
-      socket.emit('peers', { peers: existing, isHost: roomInfo.host === socket.id });
+      // Same person reconnecting before the old socket timed out: drop the ghost.
+      for (const [id, info] of peers) {
+        if (info.clientId === who && id !== socket.id) {
+          peers.delete(id);
+          socket.to(joinedRoom).emit('peer-left', { id });
+        }
+      }
+      // Host is back within the grace period: keep the meeting open.
+      if (roomInfo.host === who) {
+        clearTimeout(roomInfo.closeTimer);
+        roomInfo.closeTimer = null;
+      }
 
-      peers.set(socket.id, { name: displayName });
+      const existing = [...peers.entries()].map(([id, info]) => ({ id, name: info.name }));
+      socket.emit('peers', { peers: existing, isHost: roomInfo.host === who });
+
+      peers.set(socket.id, { name: displayName, clientId: who });
       socket.to(joinedRoom).emit('peer-joined', { id: socket.id, name: displayName });
     });
 
@@ -37,23 +53,28 @@ function attach(io) {
       io.to(to).emit('signal', { from: socket.id, data });
     });
 
-    socket.on('disconnect', () => {
-      if (!joinedRoom) return;
+    socket.on('disconnect', (reason) => {
       const roomInfo = rooms.get(joinedRoom);
-      if (!roomInfo) return;
+      const me = roomInfo?.peers.get(socket.id);
+      if (!me) return;
+      roomInfo.peers.delete(socket.id);
+      socket.to(joinedRoom).emit('peer-left', { id: socket.id });
 
-      if (roomInfo.host === socket.id) {
-        io.to(joinedRoom).emit('room-closed');
-        for (const id of roomInfo.peers.keys()) {
-          const s = io.sockets.sockets.get(id);
-          if (s) s.leave(joinedRoom);
-        }
-        rooms.delete(joinedRoom);
-      } else {
-        roomInfo.peers.delete(socket.id);
-        socket.to(joinedRoom).emit('peer-left', { id: socket.id });
-        if (roomInfo.peers.size === 0) rooms.delete(joinedRoom);
+      if (roomInfo.host !== me.clientId) {
+        // Keep an empty room while we're still waiting for the host.
+        if (roomInfo.peers.size === 0 && !roomInfo.closeTimer) rooms.delete(joinedRoom);
+        return;
       }
+
+      const room = joinedRoom;
+      const close = () => {
+        io.to(room).emit('room-closed');
+        io.in(room).socketsLeave(room);
+        rooms.delete(room);
+      };
+      // "Leave" button: end now. Lost connection: give the host time to come back.
+      if (reason === 'client namespace disconnect') close();
+      else roomInfo.closeTimer = setTimeout(close, HOST_GRACE_MS);
     });
   });
 }

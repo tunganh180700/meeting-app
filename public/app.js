@@ -14,7 +14,12 @@ const socket = io(SIGNAL_URL || undefined, {
   path: '/api/socket/socket.io',
   transports: ['websocket'], // long-polling doesn't work on Vercel
 });
+// Stays the same across socket reconnects, so the server can recognise us
+// (socket.id changes on every reconnect).
+const CLIENT_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 const state = {
+  name: '',
   localStream: null,
   muted: false,
   camOff: false,
@@ -128,6 +133,7 @@ async function join() {
     history.replaceState(null, '', `#${room}`);
   }
   state.room = room;
+  state.name = name;
 
   // Users without mic/camera can still join as a listener/viewer.
   state.localStream = preview.stream || new MediaStream();
@@ -179,8 +185,26 @@ async function join() {
     meTile.classList.toggle('no-video', state.camOff);
   }
 
-  socket.emit('join', { room, name });
+  // If the socket isn't connected yet, the 'connect' handler sends the join.
+  if (socket.connected) sendJoin();
 }
+
+function sendJoin() {
+  socket.emit('join', { room: state.room, name: state.name, clientId: CLIENT_ID });
+}
+
+// Fires on the first connect and after every automatic reconnect (phone screen
+// locked, app switched, Wi-Fi <-> 4G, server function timeout). The server
+// forgot us when the socket dropped, so join again and rebuild the peers.
+socket.on('connect', () => {
+  if (!state.room) return;
+  for (const [id, peer] of state.peers) {
+    peer.pc.close();
+    removeTile(id);
+  }
+  state.peers.clear();
+  sendJoin();
+});
 
 function leave() {
   recorder.stop();
@@ -297,34 +321,11 @@ function createPeer(id, name, polite) {
     if (e.candidate) socket.emit('signal', { to: id, data: { candidate: e.candidate } });
   };
 
-  // Clean up the tile when the peer connection actually drops — Vercel may
-  // terminate the signaling socket long before the peer leaves, so we can't
-  // rely only on the server's "peer-left" event.
-  // Track how long we've been in a transient "disconnected" state; drop the
-  // peer only if it doesn't recover within ~6 s, or immediately on failed/closed.
-  let disconnectTimer = null;
-  const dropPeer = () => {
-    if (state.peers.get(id) !== peer) return;
-    try { pc.close(); } catch {}
-    state.peers.delete(id);
-    removeTile(id);
-    showToast(`${name || 'A participant'} disconnected.`, 2500);
+  // A network change can break the media path. Keep the tile and renegotiate
+  // the route; tiles are only removed when the server says the peer left.
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') pc.restartIce();
   };
-  const handleStateChange = () => {
-    const s = pc.connectionState;
-    const ice = pc.iceConnectionState;
-    if (s === 'failed' || s === 'closed' || ice === 'failed' || ice === 'closed') {
-      clearTimeout(disconnectTimer);
-      dropPeer();
-    } else if (s === 'disconnected' || ice === 'disconnected') {
-      clearTimeout(disconnectTimer);
-      disconnectTimer = setTimeout(dropPeer, 6000);
-    } else if (s === 'connected' || ice === 'connected' || ice === 'completed') {
-      clearTimeout(disconnectTimer);
-    }
-  };
-  pc.onconnectionstatechange = handleStateChange;
-  pc.oniceconnectionstatechange = handleStateChange;
 
   pc.onnegotiationneeded = async () => {
     try {
