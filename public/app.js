@@ -128,12 +128,15 @@ function newRoomId() {
 
 async function loadIceServers() {
   try {
-    const res = await fetch(`${SIGNAL_URL}/api/ice`, { signal: AbortSignal.timeout(5000) });
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 5000);
+    const res = await fetch(`${SIGNAL_URL}/api/ice`, { signal: abort.signal });
     if (res.ok) iceServers = (await res.json()).iceServers;
   } catch (err) { console.warn('using default ICE servers', err); }
 }
 
 async function join() {
+  joinStarted = true;
   joinBtn.disabled = true;
   await loadIceServers();
   const name = $('#name').value.trim() || 'Guest';
@@ -471,6 +474,9 @@ function toggleCam() {
   broadcastMediaState();
 }
 
+// True once the user presses Join; devices that answer later are ignored.
+let joinStarted = false;
+
 async function startPreview() {
   const status = $('#previewStatus');
   const video = $('#previewVideo');
@@ -483,24 +489,45 @@ async function startPreview() {
   let audioErr = null;
   let videoErr = null;
 
+  // The browser may never answer (permission prompt hidden or ignored, in-app
+  // browser, camera held by another app), so don't keep Join locked forever.
+  status.textContent = 'Please allow camera and microphone access…';
+  const slowTimer = setTimeout(() => {
+    if (joinStarted) return;
+    status.textContent = 'No answer from your camera/microphone. Tap the icon next to the address bar to allow access, '
+      + 'close other apps using the camera, or open this link in Chrome or Safari. Reload to try again, or join without them.';
+    joinBtn.disabled = false;
+  }, 8000);
+
+  // Keep each device as soon as it answers, in case the other one never does.
+  const keep = (stream, wanted) => {
+    if (joinStarted) {
+      for (const t of stream.getTracks()) t.stop();
+      return false;
+    }
+    if (!preview.stream) preview.stream = new MediaStream();
+    for (const t of stream.getTracks()) {
+      t.enabled = wanted();
+      preview.stream.addTrack(t);
+    }
+    video.srcObject = preview.stream;
+    return true;
+  };
+
   try {
     audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    state.hasMic = keep(audioStream, () => state.wantMic);
   } catch (err) { audioErr = err; }
 
   try {
     videoStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 } },
     });
+    state.hasCam = keep(videoStream, () => state.wantCam);
   } catch (err) { videoErr = err; }
 
-  state.hasMic = !!audioStream;
-  state.hasCam = !!videoStream;
-
-  // Merge whatever tracks we got into a single preview stream.
-  const tracks = [];
-  if (audioStream) tracks.push(...audioStream.getAudioTracks());
-  if (videoStream) tracks.push(...videoStream.getVideoTracks());
-  preview.stream = tracks.length ? new MediaStream(tracks) : null;
+  clearTimeout(slowTimer);
+  if (joinStarted) return;
 
   // No camera -> force wantCam false and disable the button.
   if (!state.hasCam) {
@@ -520,11 +547,6 @@ async function startPreview() {
     setButtonIcon(micBtn, 'mic', false);
   }
 
-  if (preview.stream) video.srcObject = preview.stream;
-  if (preview.stream) {
-    for (const t of preview.stream.getAudioTracks()) t.enabled = state.wantMic;
-    for (const t of preview.stream.getVideoTracks()) t.enabled = state.wantCam;
-  }
   tile.classList.toggle('has-video', state.wantCam && state.hasCam);
   tile.classList.toggle('no-video', !(state.wantCam && state.hasCam));
 
