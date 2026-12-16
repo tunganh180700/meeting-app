@@ -179,12 +179,6 @@ async function join() {
   $('#shareLink').value = shareUrl;
 
   addTile('me', `${name} (you)`, state.localStream, /* muted */ true);
-  const meTile = document.getElementById('t-me');
-  if (meTile) {
-    meTile.classList.toggle('has-video', !state.camOff);
-    meTile.classList.toggle('no-video', state.camOff);
-  }
-
   // If the socket isn't connected yet, the 'connect' handler sends the join.
   if (socket.connected) sendJoin();
 }
@@ -284,7 +278,10 @@ socket.on('signal', async ({ from, data }) => {
   const { pc } = peer;
 
   try {
-    if (data.description) {
+    if (data.media) {
+      peer.media = data.media;
+      renderTile(from);
+    } else if (data.description) {
       const offerCollision =
         data.description.type === 'offer' &&
         (peer.makingOffer || pc.signalingState !== 'stable');
@@ -312,9 +309,19 @@ function createPeer(id, name, polite) {
   // Show a tile right away: peers without mic/camera send no tracks, so
   // ontrack would never fire and they'd be invisible.
   addTile(id, name, new MediaStream(), false);
+  sendMediaState(id);
 
   for (const track of state.localStream.getTracks()) {
     pc.addTrack(track, state.localStream);
+  }
+  // The newcomer always makes the first offer, so it must ask for both kinds
+  // even if it has no mic or camera of its own.
+  if (!polite) {
+    for (const kind of ['audio', 'video']) {
+      if (!state.localStream.getTracks().some((t) => t.kind === kind)) {
+        pc.addTransceiver(kind, { direction: 'recvonly' });
+      }
+    }
   }
 
   pc.onicecandidate = (e) => {
@@ -324,10 +331,17 @@ function createPeer(id, name, polite) {
   // A network change can break the media path. Keep the tile and renegotiate
   // the route; tiles are only removed when the server says the peer left.
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed') pc.restartIce();
+    if (pc.connectionState === 'connected') peer.failed = false;
+    if (pc.connectionState === 'failed') {
+      peer.failed = true;
+      pc.restartIce();
+    }
+    renderTile(id);
   };
 
   pc.onnegotiationneeded = async () => {
+    // Offering from both sides at once left one side receiving no audio/video.
+    if (polite && !pc.remoteDescription) return;
     try {
       peer.makingOffer = true;
       await pc.setLocalDescription();
@@ -343,19 +357,7 @@ function createPeer(id, name, polite) {
     const [stream] = e.streams;
     addTile(id, name, stream, false);
     if (e.track.kind === 'audio') recorder.addTrack(e.track);
-    // Toggle no-video class based on whether video tracks are live.
-    const tile = document.getElementById(`t-${id}`);
-    const update = () => {
-      const hasLiveVideo = stream.getVideoTracks().some((t) => !t.muted && t.enabled && t.readyState === 'live');
-      tile.classList.toggle('has-video', hasLiveVideo);
-      tile.classList.toggle('no-video', !hasLiveVideo);
-    };
-    update();
-    for (const t of stream.getVideoTracks()) {
-      t.onmute = update;
-      t.onunmute = update;
-      t.onended = update;
-    }
+    e.track.onmute = e.track.onunmute = e.track.onended = () => renderTile(id);
   };
 }
 
@@ -370,6 +372,8 @@ function addTile(id, label, stream, muted) {
       <div class="placeholder">${escapeHtml(initial)}</div>
       <video autoplay playsinline ${muted ? 'muted' : ''}></video>
       <div class="name">${escapeHtml(label)}</div>
+      <div class="badges"></div>
+      <div class="conn hidden"></div>
     `;
     grid.appendChild(tile);
   }
@@ -378,9 +382,54 @@ function addTile(id, label, stream, muted) {
   if (state.outputDeviceId && typeof video.setSinkId === 'function') {
     video.setSinkId(state.outputDeviceId).catch((err) => console.warn('setSinkId failed', err));
   }
-  const hasVideo = stream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live');
+  // Some phone browsers block autoplay; see the pointerup handler below.
+  video.play().catch(() => {});
+  renderTile(id);
+}
+
+// Retry blocked playback on the next tap.
+document.addEventListener('pointerup', () => {
+  for (const v of document.querySelectorAll('#grid video')) {
+    if (v.paused) v.play().catch(() => {});
+  }
+});
+
+function myMediaState() {
+  return { mic: state.hasMic && !state.muted, cam: state.hasCam && !state.camOff };
+}
+
+function sendMediaState(to) {
+  socket.emit('signal', { to, data: { media: myMediaState() } });
+}
+
+// Tell everyone after a mic/camera toggle and update our own tile.
+function broadcastMediaState() {
+  for (const id of state.peers.keys()) sendMediaState(id);
+  renderTile('me');
+}
+
+// Sync a tile's video/placeholder, mic/camera icons and connection notice.
+function renderTile(id) {
+  const tile = document.getElementById(`t-${id}`);
+  if (!tile) return;
+  const peer = state.peers.get(id);
+  const media = id === 'me' ? myMediaState() : peer?.media;
+
+  // A switched-off camera still sends black frames, so trust the sender's state.
+  const tracks = tile.querySelector('video').srcObject?.getVideoTracks() || [];
+  const hasVideo = media?.cam !== false
+    && tracks.some((t) => t.enabled && !t.muted && t.readyState === 'live');
   tile.classList.toggle('has-video', hasVideo);
   tile.classList.toggle('no-video', !hasVideo);
+
+  tile.querySelector('.badges').innerHTML = !media ? '' : ['mic', 'cam']
+    .map((k) => `<span class="badge ${media[k] ? 'on' : 'off'}" title="${k} ${media[k] ? 'on' : 'off'}">${ICONS[k][media[k] ? 'on' : 'off']}</span>`)
+    .join('');
+
+  const conn = tile.querySelector('.conn');
+  const connected = !peer || peer.pc.connectionState === 'connected';
+  conn.classList.toggle('hidden', connected);
+  conn.textContent = connected ? '' : peer.failed ? 'Cannot connect video/audio' : 'Connecting…';
 }
 
 function removeTile(id) {
@@ -397,6 +446,7 @@ function toggleMute() {
   btn.setAttribute('aria-pressed', String(state.muted));
   btn.title = state.muted ? 'Microphone is muted' : 'Mute microphone';
   setButtonIcon(btn, 'mic', !state.muted);
+  broadcastMediaState();
 }
 
 function toggleCam() {
@@ -408,11 +458,7 @@ function toggleCam() {
   btn.setAttribute('aria-pressed', String(state.camOff));
   btn.title = state.camOff ? 'Camera is off' : 'Turn camera off';
   setButtonIcon(btn, 'cam', !state.camOff);
-  const tile = document.getElementById('t-me');
-  if (tile) {
-    tile.classList.toggle('has-video', !state.camOff);
-    tile.classList.toggle('no-video', state.camOff);
-  }
+  broadcastMediaState();
 }
 
 async function startPreview() {
