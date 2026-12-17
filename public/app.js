@@ -515,7 +515,9 @@ async function startPreview() {
   };
 
   try {
-    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
     state.hasMic = keep(audioStream, () => state.wantMic);
   } catch (err) { audioErr = err; }
 
