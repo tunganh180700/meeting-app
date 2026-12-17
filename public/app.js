@@ -492,6 +492,28 @@ async function startPreview() {
   // The browser may never answer (permission prompt hidden or ignored, in-app
   // browser, camera held by another app), so don't keep Join locked forever.
   status.textContent = 'Please allow camera and microphone access…';
+
+  // Links opened from chat/other apps often land in an embedded webview (iOS
+  // WKWebView, Zalo, Messenger...) that has no camera/mic API: the tile stays
+  // black. Say so up front instead of waiting.
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/.test(ua);
+  const inApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\/|; wv\)/i.test(ua)
+    || (isIOS && !/Safari\//.test(ua));
+  if (!navigator.mediaDevices?.getUserMedia || inApp) {
+    status.textContent = 'This in-app browser cannot use the camera/microphone. Tap ⋯ (or the share icon) '
+      + 'and choose "Open in Safari/Chrome", or copy the link and paste it into Safari/Chrome.';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      state.hasCam = false;
+      state.hasMic = false;
+      state.wantCam = false;
+      state.wantMic = false;
+      $('#previewTile').classList.add('no-video');
+      joinBtn.disabled = false;
+      return;
+    }
+  }
+
   const slowTimer = setTimeout(() => {
     if (joinStarted) return;
     status.textContent = 'No answer from your camera/microphone. Tap the icon next to the address bar to allow access, '
