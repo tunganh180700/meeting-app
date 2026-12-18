@@ -73,6 +73,16 @@ function renderLobby() {
 renderLobby();
 window.addEventListener('hashchange', renderLobby);
 
+// Display name can be passed in the URL: https://host/?name=Nguyen%20Van%20A#room
+// When present it is used as-is and the field is locked.
+(() => {
+  const n = (new URLSearchParams(location.search).get('name') || '').trim().slice(0, 60);
+  if (!n) return;
+  const input = $('#name');
+  input.value = n;
+  input.readOnly = true;
+})();
+
 joinBtn.addEventListener('click', join);
 $('#leaveBtn').addEventListener('click', leave);
 $('#muteBtn').addEventListener('click', toggleMute);
