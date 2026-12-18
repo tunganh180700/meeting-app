@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Meeting</title>
+    <title>Cuộc họp</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div id="lobby" class="panel">
-      <h1 id="lobbyTitle">Start a meeting</h1>
+      <h1 id="lobbyTitle">Bắt đầu cuộc họp</h1>
       <p id="lobbySubtitle" class="hint"></p>
 
       <div id="preview" class="preview">
@@ -17,54 +17,54 @@
           <video id="previewVideo" autoplay playsinline muted></video>
         </div>
         <div class="preview-controls">
-          <button id="previewMicBtn" class="icon-btn" aria-pressed="false" title="Mute microphone">
+          <button id="previewMicBtn" class="icon-btn" aria-pressed="false" title="Tắt micro">
             <span class="icon" data-icon="mic"></span>
-            <span class="label">Mic on</span>
+            <span class="label">Mic bật</span>
           </button>
-          <button id="previewCamBtn" class="icon-btn" aria-pressed="true" title="Turn camera on">
+          <button id="previewCamBtn" class="icon-btn" aria-pressed="true" title="Bật camera">
             <span class="icon" data-icon="cam"></span>
-            <span class="label">Camera off</span>
+            <span class="label">Tắt camera</span>
           </button>
-          <div class="mic-meter" title="Microphone level">
+          <div class="mic-meter" title="Mức âm thanh micro">
             <div id="micLevel" class="mic-level"></div>
           </div>
-          <button id="speakerTestBtn" class="secondary" title="Play a short tone to test your speakers">
-            Test speakers
+          <button id="speakerTestBtn" class="secondary" title="Phát âm thanh ngắn để thử loa">
+            Thử loa
           </button>
         </div>
-        <label class="output-select">Speaker / headphones
+        <label class="output-select">Loa / tai nghe
           <select id="outputSelect"></select>
         </label>
-        <p id="previewStatus" class="hint preview-status">Checking devices…</p>
+        <p id="previewStatus" class="hint preview-status">Đang kiểm tra thiết bị…</p>
       </div>
 
-      <label>Your name <input id="name" type="text" placeholder="Alex" autocomplete="name" /></label>
-      <button id="joinBtn" disabled>Create & join</button>
+      <label>Tên của bạn <input id="name" type="text" placeholder="Nguyễn Văn A" autocomplete="name" /></label>
+      <button id="joinBtn" disabled>Tạo & tham gia</button>
     </div>
 
     <div id="call" class="panel call hidden">
       <header>
         <div class="share">
-          <span class="tag">Share this link:</span>
+          <span class="tag">Chia sẻ liên kết:</span>
           <input id="shareLink" type="text" readonly />
-          <button id="copyBtn" class="secondary">Copy</button>
+          <button id="copyBtn" class="secondary">Sao chép</button>
         </div>
         <div class="controls">
-          <button id="muteBtn" class="icon-btn" aria-pressed="false" title="Mute microphone">
+          <button id="muteBtn" class="icon-btn" aria-pressed="false" title="Tắt micro">
             <span class="icon" data-icon="mic"></span>
-            <span class="label">Mute</span>
+            <span class="label">Tắt mic</span>
           </button>
-          <button id="camBtn" class="icon-btn" aria-pressed="false" title="Turn camera off">
+          <button id="camBtn" class="icon-btn" aria-pressed="false" title="Tắt camera">
             <span class="icon" data-icon="cam"></span>
-            <span class="label">Camera off</span>
+            <span class="label">Tắt camera</span>
           </button>
-          <button id="recBtn" class="icon-btn" aria-pressed="false" title="Record the meeting (video + audio)">
+          <button id="recBtn" class="icon-btn" aria-pressed="false" title="Ghi hình cuộc họp (hình + tiếng)">
             <span class="icon" data-icon="rec"></span>
-            <span class="label">Record</span>
+            <span class="label">Ghi hình</span>
           </button>
-          <button id="leaveBtn" class="danger icon-btn" title="Leave the meeting">
+          <button id="leaveBtn" class="danger icon-btn" title="Rời cuộc họp">
             <span class="icon" data-icon="leave"></span>
-            <span class="label">Leave</span>
+            <span class="label">Rời phòng</span>
           </button>
         </div>
       </header>

@@ -61,13 +61,13 @@ function currentRoomFromHash() {
 function renderLobby() {
   const room = currentRoomFromHash();
   if (room) {
-    lobbyTitle.textContent = 'Join meeting';
-    lobbySubtitle.textContent = `You've been invited to room ${room}.`;
-    joinBtn.textContent = 'Join';
+    lobbyTitle.textContent = 'Tham gia cuộc họp';
+    lobbySubtitle.textContent = `Bạn được mời vào phòng ${room}.`;
+    joinBtn.textContent = 'Tham gia';
   } else {
-    lobbyTitle.textContent = 'Start a meeting';
-    lobbySubtitle.textContent = 'A shareable link will be created for you.';
-    joinBtn.textContent = 'Create & join';
+    lobbyTitle.textContent = 'Bắt đầu cuộc họp';
+    lobbySubtitle.textContent = 'Một đường dẫn chia sẻ sẽ được tạo cho bạn.';
+    joinBtn.textContent = 'Tạo & tham gia';
   }
 }
 renderLobby();
@@ -149,7 +149,7 @@ async function join() {
   joinStarted = true;
   joinBtn.disabled = true;
   await loadIceServers();
-  const name = $('#name').value.trim() || 'Guest';
+  const name = $('#name').value.trim() || 'Khách';
   let room = currentRoomFromHash();
   if (!room) {
     room = newRoomId();
@@ -172,26 +172,26 @@ async function join() {
   const micBtn = $('#muteBtn');
   if (!state.hasMic) {
     micBtn.disabled = true;
-    micBtn.querySelector('.label').textContent = 'No mic';
-    micBtn.title = 'No microphone detected';
+    micBtn.querySelector('.label').textContent = 'Không có mic';
+    micBtn.title = 'Không phát hiện micro';
     setButtonIcon(micBtn, 'mic', false);
   } else {
-    micBtn.querySelector('.label').textContent = state.muted ? 'Unmute' : 'Mute';
+    micBtn.querySelector('.label').textContent = state.muted ? 'Bật mic' : 'Tắt mic';
     micBtn.setAttribute('aria-pressed', String(state.muted));
-    micBtn.title = state.muted ? 'Microphone is muted' : 'Mute microphone';
+    micBtn.title = state.muted ? 'Micro đang tắt' : 'Tắt micro';
     setButtonIcon(micBtn, 'mic', !state.muted);
   }
 
   const camBtn = $('#camBtn');
   if (!state.hasCam) {
     camBtn.disabled = true;
-    camBtn.querySelector('.label').textContent = 'No camera';
-    camBtn.title = 'No camera detected';
+    camBtn.querySelector('.label').textContent = 'Không có camera';
+    camBtn.title = 'Không phát hiện camera';
     setButtonIcon(camBtn, 'cam', false);
   } else {
-    camBtn.querySelector('.label').textContent = state.camOff ? 'Camera on' : 'Camera off';
+    camBtn.querySelector('.label').textContent = state.camOff ? 'Bật camera' : 'Tắt camera';
     camBtn.setAttribute('aria-pressed', String(state.camOff));
-    camBtn.title = state.camOff ? 'Camera is off' : 'Turn camera off';
+    camBtn.title = state.camOff ? 'Camera đang tắt' : 'Tắt camera';
     setButtonIcon(camBtn, 'cam', !state.camOff);
   }
 
@@ -201,7 +201,7 @@ async function join() {
   const shareUrl = `${location.origin}${location.pathname}#${room}`;
   $('#shareLink').value = shareUrl;
 
-  addTile('me', `${name} (you)`, state.localStream, /* muted */ true);
+  addTile('me', `${name} (bạn)`, state.localStream, /* muted */ true);
   // If the socket isn't connected yet, the 'connect' handler sends the join.
   if (socket.connected) sendJoin();
 }
@@ -250,7 +250,7 @@ function copyLink() {
   navigator.clipboard?.writeText(input.value).catch(() => document.execCommand('copy'));
   const btn = $('#copyBtn');
   const prev = btn.textContent;
-  btn.textContent = 'Copied!';
+  btn.textContent = 'Đã sao chép!';
   setTimeout(() => (btn.textContent = prev), 1200);
 }
 
@@ -261,7 +261,7 @@ socket.on('peers', ({ peers, isHost }) => {
 });
 
 socket.on('room-closed', () => {
-  showToast('The host ended the meeting.');
+  showToast('Chủ phòng đã kết thúc cuộc họp.');
   setTimeout(leave, 2000);
 });
 
@@ -285,7 +285,7 @@ function showToast(message, duration = 0) {
 socket.on('peer-joined', ({ id, name }) => {
   // The newcomer will initiate to us; we are polite.
   createPeer(id, name, true);
-  showToast(`${name || 'Someone'} joined the meeting.`, 2500);
+  showToast(`${name || 'Có người'} đã tham gia cuộc họp.`, 2500);
 });
 
 socket.on('peer-left', ({ id }) => {
@@ -452,7 +452,7 @@ function renderTile(id) {
   const conn = tile.querySelector('.conn');
   const connected = !peer || peer.pc.connectionState === 'connected';
   conn.classList.toggle('hidden', connected);
-  conn.textContent = connected ? '' : peer.failed ? 'Cannot connect video/audio' : 'Connecting…';
+  conn.textContent = connected ? '' : peer.failed ? 'Không kết nối được hình/tiếng' : 'Đang kết nối…';
 }
 
 function removeTile(id) {
@@ -465,9 +465,9 @@ function toggleMute() {
   state.muted = !state.muted;
   for (const t of state.localStream.getAudioTracks()) t.enabled = !state.muted;
   const btn = $('#muteBtn');
-  btn.querySelector('.label').textContent = state.muted ? 'Unmute' : 'Mute';
+  btn.querySelector('.label').textContent = state.muted ? 'Bật mic' : 'Tắt mic';
   btn.setAttribute('aria-pressed', String(state.muted));
-  btn.title = state.muted ? 'Microphone is muted' : 'Mute microphone';
+  btn.title = state.muted ? 'Micro đang tắt' : 'Tắt micro';
   setButtonIcon(btn, 'mic', !state.muted);
   broadcastMediaState();
 }
@@ -477,9 +477,9 @@ function toggleCam() {
   state.camOff = !state.camOff;
   for (const t of state.localStream.getVideoTracks()) t.enabled = !state.camOff;
   const btn = $('#camBtn');
-  btn.querySelector('.label').textContent = state.camOff ? 'Camera on' : 'Camera off';
+  btn.querySelector('.label').textContent = state.camOff ? 'Bật camera' : 'Tắt camera';
   btn.setAttribute('aria-pressed', String(state.camOff));
-  btn.title = state.camOff ? 'Camera is off' : 'Turn camera off';
+  btn.title = state.camOff ? 'Camera đang tắt' : 'Tắt camera';
   setButtonIcon(btn, 'cam', !state.camOff);
   broadcastMediaState();
 }
@@ -501,7 +501,7 @@ async function startPreview() {
 
   // The browser may never answer (permission prompt hidden or ignored, in-app
   // browser, camera held by another app), so don't keep Join locked forever.
-  status.textContent = 'Please allow camera and microphone access…';
+  status.textContent = 'Vui lòng cho phép truy cập camera và micro…';
 
   // Links opened from chat/other apps often land in an embedded webview (iOS
   // WKWebView, Zalo, Messenger...) that has no camera/mic API: the tile stays
@@ -511,8 +511,8 @@ async function startPreview() {
   const inApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\/|; wv\)/i.test(ua)
     || (isIOS && !/Safari\//.test(ua));
   if (!navigator.mediaDevices?.getUserMedia || inApp) {
-    status.textContent = 'This in-app browser cannot use the camera/microphone. Tap ⋯ (or the share icon) '
-      + 'and choose "Open in Safari/Chrome", or copy the link and paste it into Safari/Chrome.';
+    status.textContent = 'Trình duyệt trong ứng dụng này không dùng được camera/micro. Bấm ⋯ (hoặc biểu tượng chia sẻ) '
+      + 'rồi chọn "Mở bằng Safari/Chrome", hoặc sao chép liên kết và dán vào Safari/Chrome.';
     if (!navigator.mediaDevices?.getUserMedia) {
       state.hasCam = false;
       state.hasMic = false;
@@ -526,8 +526,8 @@ async function startPreview() {
 
   const slowTimer = setTimeout(() => {
     if (joinStarted) return;
-    status.textContent = 'No answer from your camera/microphone. Tap the icon next to the address bar to allow access, '
-      + 'close other apps using the camera, or open this link in Chrome or Safari. Reload to try again, or join without them.';
+    status.textContent = 'Camera/micro không phản hồi. Bấm biểu tượng cạnh thanh địa chỉ để cho phép truy cập, '
+      + 'đóng các ứng dụng khác đang dùng camera, hoặc mở liên kết này bằng Chrome/Safari. Tải lại để thử lại, hoặc tham gia không cần camera/micro.';
     joinBtn.disabled = false;
   }, 8000);
 
@@ -568,16 +568,16 @@ async function startPreview() {
     state.wantCam = false;
     const camBtn = $('#previewCamBtn');
     camBtn.disabled = true;
-    camBtn.title = 'No camera detected';
-    camBtn.querySelector('.label').textContent = 'No camera';
+    camBtn.title = 'Không phát hiện camera';
+    camBtn.querySelector('.label').textContent = 'Không có camera';
   }
   // No mic -> force wantMic false, disable the button, blank the meter.
   if (!state.hasMic) {
     state.wantMic = false;
     const micBtn = $('#previewMicBtn');
     micBtn.disabled = true;
-    micBtn.title = 'No microphone detected';
-    micBtn.querySelector('.label').textContent = 'No mic';
+    micBtn.title = 'Không phát hiện micro';
+    micBtn.querySelector('.label').textContent = 'Không có mic';
     setButtonIcon(micBtn, 'mic', false);
   }
 
@@ -586,11 +586,11 @@ async function startPreview() {
 
   // Compose a status line that tells the user what's available and what isn't.
   const parts = [];
-  if (state.hasCam) parts.push('camera ready');
-  else parts.push(videoErr?.name === 'NotAllowedError' ? 'camera blocked' : 'no camera');
-  if (state.hasMic) parts.push('microphone ready — speak to test');
-  else parts.push(audioErr?.name === 'NotAllowedError' ? 'microphone blocked' : 'no microphone');
-  status.textContent = 'Devices: ' + parts.join(', ') + '.';
+  if (state.hasCam) parts.push('camera sẵn sàng');
+  else parts.push(videoErr?.name === 'NotAllowedError' ? 'camera bị chặn' : 'không có camera');
+  if (state.hasMic) parts.push('micro sẵn sàng — hãy nói để thử');
+  else parts.push(audioErr?.name === 'NotAllowedError' ? 'micro bị chặn' : 'không có micro');
+  status.textContent = 'Thiết bị: ' + parts.join(', ') + '.';
 
   joinBtn.disabled = false;
   if (state.hasMic) startPreviewMeter();
@@ -605,7 +605,7 @@ async function populateOutputDevices() {
     && 'setSinkId' in HTMLMediaElement.prototype
     && navigator.mediaDevices?.enumerateDevices;
   if (!supported) {
-    select.innerHTML = '<option value="">System default (output selection not supported)</option>';
+    select.innerHTML = '<option value="">Mặc định hệ thống (không hỗ trợ chọn loa)</option>';
     select.disabled = true;
     return;
   }
@@ -613,14 +613,14 @@ async function populateOutputDevices() {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const outputs = devices.filter((d) => d.kind === 'audiooutput');
     if (outputs.length === 0) {
-      select.innerHTML = '<option value="">System default</option>';
+      select.innerHTML = '<option value="">Mặc định hệ thống</option>';
       return;
     }
     select.innerHTML = '';
     for (const d of outputs) {
       const opt = document.createElement('option');
       opt.value = d.deviceId;
-      opt.textContent = d.label || `Output ${select.length + 1}`;
+      opt.textContent = d.label || `Loa ${select.length + 1}`;
       select.appendChild(opt);
     }
     // Restore previous selection if still available.
@@ -630,7 +630,7 @@ async function populateOutputDevices() {
       state.outputDeviceId = select.value;
     }
   } catch {
-    select.innerHTML = '<option value="">System default</option>';
+    select.innerHTML = '<option value="">Mặc định hệ thống</option>';
     select.disabled = true;
   }
 }
@@ -651,9 +651,9 @@ function setPreviewMic(on) {
     for (const t of preview.stream.getAudioTracks()) t.enabled = state.wantMic;
   }
   const btn = $('#previewMicBtn');
-  btn.querySelector('.label').textContent = state.wantMic ? 'Mic on' : 'Mic off';
+  btn.querySelector('.label').textContent = state.wantMic ? 'Mic bật' : 'Mic tắt';
   btn.setAttribute('aria-pressed', String(!state.wantMic));
-  btn.title = state.wantMic ? 'Mute microphone' : 'Unmute microphone';
+  btn.title = state.wantMic ? 'Tắt micro' : 'Bật micro';
   setButtonIcon(btn, 'mic', state.wantMic);
 }
 
@@ -663,9 +663,9 @@ function setPreviewCam(on) {
     for (const t of preview.stream.getVideoTracks()) t.enabled = state.wantCam;
   }
   const btn = $('#previewCamBtn');
-  btn.querySelector('.label').textContent = state.wantCam ? 'Camera on' : 'Camera off';
+  btn.querySelector('.label').textContent = state.wantCam ? 'Bật camera' : 'Tắt camera';
   btn.setAttribute('aria-pressed', String(!state.wantCam));
-  btn.title = state.wantCam ? 'Turn camera off' : 'Turn camera on';
+  btn.title = state.wantCam ? 'Tắt camera' : 'Bật camera';
   setButtonIcon(btn, 'cam', state.wantCam);
   const tile = $('#previewTile');
   tile.classList.toggle('has-video', state.wantCam);
@@ -728,7 +728,7 @@ async function testSpeakers() {
 
   const btn = $('#speakerTestBtn');
   const prev = btn.textContent;
-  btn.textContent = 'Playing…';
+  btn.textContent = 'Đang phát…';
   btn.disabled = true;
   setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 700);
 }
@@ -780,7 +780,7 @@ const recorder = {
   start() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || typeof MediaRecorder === 'undefined') {
-      showToast('Recording is not supported in this browser.', 3000);
+      showToast('Trình duyệt này không hỗ trợ ghi hình.', 3000);
       return false;
     }
     this.ctx = new AC();
@@ -897,22 +897,22 @@ function toggleRecord() {
   if (recorder.active) {
     recorder.stop();
     clearInterval(recorder.timer);
-    label.textContent = 'Record';
+    label.textContent = 'Ghi hình';
     btn.setAttribute('aria-pressed', 'false');
-    btn.title = 'Record the meeting (video + audio)';
+    btn.title = 'Ghi hình cuộc họp (hình + tiếng)';
     setButtonIcon(btn, 'rec', true);
-    showToast('Recording saved.', 2500);
+    showToast('Đã lưu bản ghi.', 2500);
     return;
   }
   if (!recorder.start()) return;
   btn.setAttribute('aria-pressed', 'true');
-  btn.title = 'Stop recording';
+  btn.title = 'Dừng ghi hình';
   setButtonIcon(btn, 'rec', false);
   const tick = () => {
     const s = Math.floor((Date.now() - recorder.startedAt) / 1000);
-    label.textContent = `Stop ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    label.textContent = `Dừng ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   };
   tick();
   recorder.timer = setInterval(tick, 1000);
-  showToast('Recording started (video + audio of everyone in the call).', 2500);
+  showToast('Bắt đầu ghi hình (hình + tiếng của mọi người trong cuộc họp).', 2500);
 }
