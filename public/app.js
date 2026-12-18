@@ -198,7 +198,7 @@ async function join() {
   lobby.classList.add('hidden');
   call.classList.remove('hidden');
 
-  const shareUrl = `${location.origin}${location.pathname}#${room}`;
+  const shareUrl = `${location.origin}${cleanPath()}#${room}`;
   $('#shareLink').value = shareUrl;
 
   addTile('me', `${name} (bạn)`, state.localStream, /* muted */ true);
@@ -240,8 +240,15 @@ function leave() {
     state.localStream = null;
   }
   // Strip the room id from the URL so it isn't reused.
-  history.replaceState(null, '', location.pathname + location.search);
+  history.replaceState(null, '', cleanPath() + location.search);
   location.reload();
+}
+
+// pathname with a single leading slash. A link like https://host:901//?name=x gives
+// pathname "//", and "//" + "?name=x" is parsed as a protocol-relative URL, which
+// history.replaceState rejects with a SecurityError.
+function cleanPath() {
+  return '/' + location.pathname.replace(/^\/+/, '');
 }
 
 function copyLink() {
