@@ -17,7 +17,17 @@ const socket = io(SIGNAL_URL || undefined, {
 });
 // Stays the same across socket reconnects, so the server can recognise us
 // (socket.id changes on every reconnect).
-const CLIENT_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+// Kept in sessionStorage so a reload / iframe reload is recognised by the server as the
+// same person: the old "ghost" socket is dropped and a host who reloads stays host.
+const CLIENT_ID = (() => {
+  let id = null;
+  try { id = sessionStorage.getItem('clientId'); } catch {}
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    try { sessionStorage.setItem('clientId', id); } catch {}
+  }
+  return id;
+})();
 
 const state = {
   name: '',
@@ -145,6 +155,67 @@ async function loadIceServers() {
   } catch (err) { console.warn('using default ICE servers', err); }
 }
 
+// ---------- postMessage bridge with the embedding page ----------
+// Only talks to a parent on the same host (any port). Events go OUT as
+//   { source: 'meeting-app', type, room, ...data }
+// and the parent can send IN:
+//   { type: 'meeting:rejoin', room? }  join again / rebuild the connection
+//   { type: 'meeting:leave' }          leave the meeting
+const parentOrigin = (() => {
+  if (window.parent === window) return null;
+  const candidates = [location.ancestorOrigins?.[0], document.referrer];
+  for (const c of candidates) {
+    try {
+      const o = new URL(c).origin;
+      if (new URL(o).hostname === location.hostname) return o;
+    } catch {}
+  }
+  return null;
+})();
+
+function notifyParent(type, data = {}) {
+  if (!parentOrigin) return;
+  window.parent.postMessage({ source: 'meeting-app', type, room: state.room, ...data }, parentOrigin);
+}
+
+let autoJoin = false;
+function tryAutoJoin() {
+  if (autoJoin && !joinStarted && !joinBtn.disabled) {
+    autoJoin = false;
+    join();
+  }
+}
+// Join becomes clickable once the camera/mic probe finishes (or times out).
+new MutationObserver(tryAutoJoin).observe(joinBtn, { attributes: true, attributeFilter: ['disabled'] });
+notifyParent('ready');
+
+function rejoin(room) {
+  if (state.localStream && state.room) {
+    // Already in the meeting: drop the transport so socket.io reconnects and the
+    // 'connect' handler re-joins and rebuilds every peer. (socket.disconnect()
+    // would tell the server we left on purpose and could close the room.)
+    if (socket.connected) socket.io.engine?.close();
+    else socket.connect();
+    return;
+  }
+  // Still in the lobby: join automatically with the camera/mic that are available.
+  if (room && /^[\w-]+$/.test(room) && room !== currentRoomFromHash()) {
+    history.replaceState(null, '', cleanPath() + location.search + '#' + room);
+    renderLobby();
+  }
+  autoJoin = true;
+  tryAutoJoin();
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== window.parent) return;
+  try { if (new URL(e.origin).hostname !== location.hostname) return; } catch { return; }
+  const d = e.data;
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'meeting:rejoin') rejoin(typeof d.room === 'string' ? d.room : '');
+  else if (d.type === 'meeting:leave' && state.room) leave();
+});
+
 async function join() {
   joinStarted = true;
   joinBtn.disabled = true;
@@ -213,8 +284,11 @@ function sendJoin() {
 // Fires on the first connect and after every automatic reconnect (phone screen
 // locked, app switched, Wi-Fi <-> 4G, server function timeout). The server
 // forgot us when the socket dropped, so join again and rebuild the peers.
+let wasConnected = false;
 socket.on('connect', () => {
   if (!state.room) return;
+  if (wasConnected) notifyParent('reconnected');
+  wasConnected = true;
   for (const [id, peer] of state.peers) {
     peer.pc.close();
     removeTile(id);
@@ -224,6 +298,7 @@ socket.on('connect', () => {
 });
 
 function leave() {
+  notifyParent('left');
   recorder.stop();
   try { socket.disconnect(); } catch {}
   for (const [, peer] of state.peers) {
@@ -263,11 +338,16 @@ function copyLink() {
 
 socket.on('peers', ({ peers, isHost }) => {
   state.isHost = !!isHost;
+  notifyParent('joined', { name: state.name, isHost: !!isHost, peers: peers.length });
   // Newcomer initiates to existing peers (impolite side).
   for (const p of peers) createPeer(p.id, p.name, false);
 });
 
+socket.on('disconnect', (reason) => { if (state.room) notifyParent('disconnected', { reason }); });
+socket.on('connect_error', (err) => { if (state.room) notifyParent('connect-error', { message: String(err?.message || err) }); });
+
 socket.on('room-closed', () => {
+  notifyParent('room-closed');
   showToast('Chủ phòng đã kết thúc cuộc họp.');
   setTimeout(leave, 2000);
 });
@@ -293,10 +373,12 @@ socket.on('peer-joined', ({ id, name }) => {
   // The newcomer will initiate to us; we are polite.
   createPeer(id, name, true);
   showToast(`${name || 'Có người'} đã tham gia cuộc họp.`, 2500);
+  notifyParent('peer-joined', { id, name });
 });
 
 socket.on('peer-left', ({ id }) => {
   const peer = state.peers.get(id);
+  notifyParent('peer-left', { id, name: peer?.name });
   if (peer) peer.pc.close();
   state.peers.delete(id);
   removeTile(id);
@@ -364,6 +446,7 @@ function createPeer(id, name, polite) {
     if (pc.connectionState === 'connected') peer.failed = false;
     if (pc.connectionState === 'failed') {
       peer.failed = true;
+      notifyParent('peer-failed', { id, name: peer.name });
       pc.restartIce();
     }
     renderTile(id);
@@ -600,6 +683,10 @@ async function startPreview() {
   status.textContent = 'Thiết bị: ' + parts.join(', ') + '.';
 
   joinBtn.disabled = false;
+  notifyParent('devices', {
+    hasCam: state.hasCam, hasMic: state.hasMic,
+    camError: videoErr?.name || null, micError: audioErr?.name || null,
+  });
   if (state.hasMic) startPreviewMeter();
 
   await populateOutputDevices();
