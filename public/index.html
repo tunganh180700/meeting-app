@@ -28,8 +28,9 @@
           <div class="mic-meter" title="Mức âm thanh micro">
             <div id="micLevel" class="mic-level"></div>
           </div>
-          <button id="speakerTestBtn" class="secondary" title="Phát âm thanh ngắn để thử loa">
-            Thử loa
+          <button id="speakerTestBtn" class="secondary icon-btn" title="Phát âm thanh ngắn để thử loa">
+            <span class="icon" data-icon="speaker"></span>
+            <span class="label">Thử loa</span>
           </button>
         </div>
         <label class="output-select">Loa / tai nghe
@@ -43,11 +44,14 @@
     </div>
 
     <div id="call" class="panel call hidden">
+      <div id="grid" class="grid"></div>
       <header>
         <div class="share">
-          <span class="tag">Chia sẻ liên kết:</span>
-          <input id="shareLink" type="text" readonly />
-          <button id="copyBtn" class="secondary">Sao chép</button>
+          <input id="shareLink" type="text" readonly aria-label="Liên kết chia sẻ" />
+          <button id="copyBtn" class="secondary icon-btn" title="Sao chép liên kết">
+            <span class="icon" data-icon="copy"></span>
+            <span class="label">Sao chép liên kết</span>
+          </button>
         </div>
         <div class="controls">
           <button id="muteBtn" class="icon-btn" aria-pressed="false" title="Tắt micro">
@@ -62,13 +66,22 @@
             <span class="icon" data-icon="rec"></span>
             <span class="label">Ghi hình</span>
           </button>
+          <button id="devBtn" class="icon-btn" aria-expanded="false" aria-controls="devicePanel" title="Đổi micro, camera, loa">
+            <span class="icon" data-icon="gear"></span>
+            <span class="label">Thiết bị</span>
+          </button>
           <button id="leaveBtn" class="danger icon-btn" title="Rời cuộc họp">
             <span class="icon" data-icon="leave"></span>
             <span class="label">Rời phòng</span>
           </button>
+          <div id="devicePanel" class="device-panel hidden" role="dialog" aria-label="Thiết bị">
+            <label>Micro <select id="inMicSelect"></select></label>
+            <label>Camera <select id="inCamSelect"></select></label>
+            <label>Loa / tai nghe <select id="inOutSelect"></select></label>
+            <p id="deviceStatus" class="hint" aria-live="polite"></p>
+          </div>
         </div>
       </header>
-      <div id="grid" class="grid"></div>
     </div>
 
     <output id="toast" class="toast hidden" aria-live="polite"></output>

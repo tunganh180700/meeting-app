@@ -118,6 +118,18 @@ const ICONS = {
     on:  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>',
     off: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>',
   },
+  copy: {
+    on:  '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    off: '',
+  },
+  speaker: {
+    on:  '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+    off: '',
+  },
+  gear: {
+    on:  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    off: '',
+  },
   leave: {
     on: '<svg viewBox="0 0 24 24"><path d="M2 12c3-4 7-6 10-6s7 2 10 6c-1 2-3 4-5 5l-2-3c1-1 2-2 2-3-2-1-4-1-5-1s-3 0-5 1c0 1 1 2 2 3l-2 3c-2-1-4-3-5-5z"/></svg>',
     off: '',
@@ -134,6 +146,21 @@ setButtonIcon($('#muteBtn'), 'mic', true);
 setButtonIcon($('#camBtn'), 'cam', true);
 setButtonIcon($('#leaveBtn'), 'leave', true);
 setButtonIcon($('#recBtn'), 'rec', true);
+setButtonIcon($('#devBtn'), 'gear', true);
+setButtonIcon($('#copyBtn'), 'copy', true);
+setButtonIcon($('#speakerTestBtn'), 'speaker', true);
+
+// Tooltips are drawn by CSS from each button's .label, so move the native title to
+// aria-label (also when JS sets btn.title later) to avoid showing two tooltips.
+function moveTitleToAria(btn) {
+  const t = btn.getAttribute('title');
+  if (t) { btn.setAttribute('aria-label', t); btn.removeAttribute('title'); }
+}
+const titleObserver = new MutationObserver((list) => list.forEach((m) => moveTitleToAria(m.target)));
+for (const b of document.querySelectorAll('button.icon-btn')) {
+  moveTitleToAria(b);
+  titleObserver.observe(b, { attributes: true, attributeFilter: ['title'] });
+}
 setButtonIcon($('#previewMicBtn'), 'mic', true);
 setButtonIcon($('#previewCamBtn'), 'cam', false);
 
@@ -272,6 +299,7 @@ async function join() {
   const shareUrl = `${location.origin}${cleanPath()}#${room}`;
   $('#shareLink').value = shareUrl;
 
+  for (const t of state.localStream.getTracks()) t.onended = () => onInputLost(t.kind === 'audio' ? 'audio' : 'video');
   addTile('me', `${name} (bạn)`, state.localStream, /* muted */ true);
   // If the socket isn't connected yet, the 'connect' handler sends the join.
   if (socket.connected) sendJoin();
@@ -331,9 +359,11 @@ function copyLink() {
   input.select();
   navigator.clipboard?.writeText(input.value).catch(() => document.execCommand('copy'));
   const btn = $('#copyBtn');
-  const prev = btn.textContent;
-  btn.textContent = 'Đã sao chép!';
-  setTimeout(() => (btn.textContent = prev), 1200);
+  const label = btn.querySelector('.label');
+  const prev = label.textContent;
+  label.textContent = 'Đã sao chép!';
+  btn.classList.add('show-tip');
+  setTimeout(() => { label.textContent = prev; btn.classList.remove('show-tip'); }, 1200);
 }
 
 socket.on('peers', ({ peers, isHost }) => {
@@ -574,6 +604,164 @@ function toggleCam() {
   broadcastMediaState();
 }
 
+// ---------- Đổi thiết bị ngay trong cuộc họp ----------
+// Micro/camera: lấy thiết bị mới, thay track trong localStream rồi replaceTrack cho
+// từng peer, nên không phải rời phòng hay đàm phán lại. Loa: setSinkId trên mọi <video>.
+const devUI = {
+  btn: $('#devBtn'), panel: $('#devicePanel'), status: $('#deviceStatus'),
+  mic: $('#inMicSelect'), cam: $('#inCamSelect'), out: $('#inOutSelect'),
+};
+const outputSupported = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+
+function deviceStatus(text) { devUI.status.textContent = text || ''; }
+
+function currentInputId(kind) {
+  const tracks = kind === 'audio' ? state.localStream?.getAudioTracks() : state.localStream?.getVideoTracks();
+  return tracks?.[0]?.getSettings().deviceId || '';
+}
+
+async function refreshDeviceLists() {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  let devices;
+  try { devices = await navigator.mediaDevices.enumerateDevices(); } catch { return; }
+  const fill = (select, kind, name, current, canUse = true) => {
+    const list = devices.filter((d) => d.kind === kind && d.deviceId);
+    select.innerHTML = '';
+    if (!canUse || !list.length) {
+      select.innerHTML = '<option value="">' + (canUse ? 'Không có thiết bị' : 'Mặc định hệ thống') + '</option>';
+      select.disabled = true;
+      return;
+    }
+    select.disabled = false;
+    if (!current) {
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'Chưa dùng';
+      none.disabled = true;
+      select.appendChild(none);
+    }
+    list.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || name + ' ' + (i + 1);
+      select.appendChild(opt);
+    });
+    select.value = current && list.some((d) => d.deviceId === current) ? current : '';
+  };
+  fill(devUI.mic, 'audioinput', 'Micro', currentInputId('audio'));
+  fill(devUI.cam, 'videoinput', 'Camera', currentInputId('video'));
+  fill(devUI.out, 'audiooutput', 'Loa', state.outputDeviceId, outputSupported);
+
+  // The chosen speaker was unplugged: go back to the system default.
+  if (state.outputDeviceId && !devices.some((d) => d.kind === 'audiooutput' && d.deviceId === state.outputDeviceId)) {
+    await setOutputDevice('');
+    deviceStatus('Loa đã bị rút, đã chuyển về mặc định.');
+  }
+}
+
+// Put a new track on a peer connection, reusing the existing sender when there is one.
+async function attachTrack(peer, track) {
+  const pc = peer.pc;
+  const tr = pc.getTransceivers().find((t) => t.currentDirection !== 'stopped'
+    && (t.sender.track?.kind === track.kind || (!t.sender.track && t.receiver.track.kind === track.kind)));
+  try {
+    if (tr) {
+      if (tr.direction === 'recvonly') tr.direction = 'sendrecv';
+      await tr.sender.replaceTrack(track);
+    } else {
+      pc.addTrack(track, state.localStream);
+    }
+  } catch (err) { console.warn('attachTrack failed', err); }
+}
+
+function refreshCallButtons() {
+  const mic = $('#muteBtn');
+  mic.disabled = !state.hasMic;
+  mic.querySelector('.label').textContent = !state.hasMic ? 'Không có mic' : state.muted ? 'Bật mic' : 'Tắt mic';
+  mic.title = !state.hasMic ? 'Không phát hiện micro' : state.muted ? 'Micro đang tắt' : 'Tắt micro';
+  mic.setAttribute('aria-pressed', String(state.hasMic && state.muted));
+  setButtonIcon(mic, 'mic', state.hasMic && !state.muted);
+
+  const cam = $('#camBtn');
+  cam.disabled = !state.hasCam;
+  cam.querySelector('.label').textContent = !state.hasCam ? 'Không có camera' : state.camOff ? 'Bật camera' : 'Tắt camera';
+  cam.title = !state.hasCam ? 'Không phát hiện camera' : state.camOff ? 'Camera đang tắt' : 'Tắt camera';
+  cam.setAttribute('aria-pressed', String(state.hasCam && state.camOff));
+  setButtonIcon(cam, 'cam', state.hasCam && !state.camOff);
+}
+
+let switching = false;
+async function switchInput(kind, deviceId) {
+  if (!state.localStream || switching) return;
+  switching = true;
+  const isAudio = kind === 'audio';
+  const label = isAudio ? 'micro' : 'camera';
+  const old = (isAudio ? state.localStream.getAudioTracks() : state.localStream.getVideoTracks())[0];
+  const oldId = old?.getSettings().deviceId || '';
+  const constraints = (id) => (isAudio
+    ? { audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+    : { video: { ...(id && { deviceId: { exact: id } }), width: { ideal: 1280 }, height: { ideal: 720 } } });
+  try {
+    deviceStatus('Đang đổi ' + label + '…');
+    // Many devices can't be opened twice, so release the old one first.
+    if (old) {
+      old.onended = null;
+      old.stop();
+      state.localStream.removeTrack(old);
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints(deviceId));
+    } catch (err) {
+      deviceStatus('Không mở được ' + label + ' đã chọn, đang quay lại thiết bị cũ…');
+      try { stream = await navigator.mediaDevices.getUserMedia(constraints(oldId)); } catch {}
+    }
+    const track = stream?.getTracks()[0] || null;
+    if (track) {
+      track.enabled = isAudio ? !state.muted : !state.camOff;
+      state.localStream.addTrack(track);
+      track.onended = () => onInputLost(kind);
+      await Promise.all([...state.peers.values()].map((p) => attachTrack(p, track)));
+      if (isAudio && recorder.active) recorder.addTrack(track);
+      deviceStatus('Đã đổi ' + label + '.');
+    } else {
+      deviceStatus('Không dùng được ' + label + '.');
+    }
+    if (isAudio) state.hasMic = !!track; else state.hasCam = !!track;
+    refreshCallButtons();
+    broadcastMediaState();
+    notifyParent('device-changed', { kind, ok: !!track });
+  } finally {
+    switching = false;
+    refreshDeviceLists();
+  }
+}
+
+// The device vanished (unplugged, permission revoked, another app grabbed it):
+// fall back to the system default instead of leaving the call without audio/video.
+function onInputLost(kind) {
+  notifyParent('device-lost', { kind });
+  deviceStatus(kind === 'audio' ? 'Micro bị mất, đang chuyển sang thiết bị mặc định…' : 'Camera bị mất, đang chuyển sang thiết bị mặc định…');
+  setTimeout(() => switchInput(kind, ''), 500);
+}
+
+function toggleDevicePanel(open = devUI.panel.classList.contains('hidden')) {
+  devUI.panel.classList.toggle('hidden', !open);
+  devUI.btn.setAttribute('aria-expanded', String(open));
+  if (open) refreshDeviceLists();
+}
+
+devUI.btn.addEventListener('click', (e) => { e.stopPropagation(); toggleDevicePanel(); });
+devUI.panel.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => toggleDevicePanel(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleDevicePanel(false); });
+devUI.mic.addEventListener('change', (e) => switchInput('audio', e.target.value));
+devUI.cam.addEventListener('change', (e) => switchInput('video', e.target.value));
+devUI.out.addEventListener('change', async (e) => { await setOutputDevice(e.target.value); deviceStatus('Đã đổi loa.'); });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (state.localStream) refreshDeviceLists();
+});
+
 // True once the user presses Join; devices that answer later are ignored.
 let joinStarted = false;
 
@@ -731,6 +919,9 @@ async function populateOutputDevices() {
 
 async function setOutputDevice(deviceId) {
   state.outputDeviceId = deviceId || '';
+  for (const sel of [$('#outputSelect'), devUI.out]) {
+    if ([...sel.options].some((o) => o.value === state.outputDeviceId)) sel.value = state.outputDeviceId;
+  }
   // Apply to every <video> already in the DOM (self tile + remote tiles).
   for (const v of document.querySelectorAll('video')) {
     if (typeof v.setSinkId === 'function') {
@@ -821,10 +1012,12 @@ async function testSpeakers() {
   osc.onended = () => { audio.pause(); ctx.close().catch(() => {}); };
 
   const btn = $('#speakerTestBtn');
-  const prev = btn.textContent;
-  btn.textContent = 'Đang phát…';
+  const label = btn.querySelector('.label');
+  const prev = label.textContent;
+  label.textContent = 'Đang phát…';
+  btn.classList.add('show-tip');
   btn.disabled = true;
-  setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 700);
+  setTimeout(() => { label.textContent = prev; btn.classList.remove('show-tip'); btn.disabled = false; }, 700);
 }
 
 function stopPreviewMeter() {
